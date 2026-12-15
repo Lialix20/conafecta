@@ -1,0 +1,66 @@
+services:
+  # Base de datos: PostgreSQL + PostGIS
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_USER: conafecta
+      POSTGRES_PASSWORD: conafecta
+      POSTGRES_DB: conafecta
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U conafecta"]
+      interval: 5s
+      retries: 10
+
+  # Lógica de negocio: FastAPI, monolito modular
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+psycopg://conafecta:conafecta@db:5432/conafecta
+      SECRET_KEY: cambiar-en-produccion
+      SIMULAR_FALLO_CORREO: "0"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Presentación: React + PWA (en producción se publica en Vercel; aquí la sirve nginx)
+  frontend:
+    build: ./frontend
+
+  # Proxy inverso: TLS, enrutamiento, registro de accesos
+  proxy:
+    image: caddy:2
+    ports:
+      - "8080:80"
+    volumes:
+      - ./caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+    depends_on:
+      - backend
+      - frontend
+
+  # Archivos y respaldos: copia diaria cifrada de la base (compatible con enviarla a S3)
+  respaldos:
+    image: postgis/postgis:16-3.4
+    environment:
+      PGPASSWORD: conafecta
+      BACKUP_PASSPHRASE: cambiar-esta-clave
+    volumes:
+      - ./respaldos:/respaldos
+    depends_on:
+      db:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        command -v openssl >/dev/null || (apt-get update -qq && apt-get install -y -qq openssl)
+        while true; do
+          f=/respaldos/conafecta_$$(date +%Y%m%d_%H%M%S).sql.enc
+          pg_dump -h db -U conafecta conafecta | openssl enc -aes-256-cbc -pbkdf2 -pass env:BACKUP_PASSPHRASE > $$f
+          echo "respaldo: $$f"
+          sleep 86400
+        done
+
+volumes:
+  pgdata:
