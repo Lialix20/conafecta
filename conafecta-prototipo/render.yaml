@@ -1,14 +1,13 @@
-# Backend FastAPI en Render (Blueprint). La base PostgreSQL+PostGIS va aparte (ver DEPLOY.md).
 services:
   - type: web
     name: conafecta-api
     runtime: docker
     plan: free
-    dockerfilePath: ./backend/Dockerfile
-    dockerContext: ./backend
+    dockerfilePath: ./conafecta-prototipo/backend/Dockerfile
+    dockerContext: ./conafecta-prototipo/backend
     healthCheckPath: /api/health
     envVars:
-      - key: DATABASE_URL        # postgresql+psycopg://USUARIO:CLAVE@HOST/DB?sslmode=require
+      - key: DATABASE_URL
         sync: false
       - key: SECRET_KEY
         generateValue: true
